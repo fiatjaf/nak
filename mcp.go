@@ -299,7 +299,7 @@ var mcpServer = &cli.Command{
 			}
 
 			if len(relays) == 0 {
-				relays = []string{"relay.nostr.band", "nostr.polyserv.xyz/", "search.nos.today/"}
+				relays = []string{"relay.ditto.pub", "nostr.polyserv.xyz/", "search.nos.today/"}
 			}
 
 			result := strings.Builder{}
