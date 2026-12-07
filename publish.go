@@ -100,6 +100,9 @@ example:
 			if err != nil {
 				return fmt.Errorf("failed to fetch reply target event: %w", err)
 			}
+			if replyEvent == nil {
+				return fmt.Errorf("reply target event not found")
+			}
 
 			if isComment || replyEvent.Kind != 1 {
 				// NIP-22 comment
@@ -107,46 +110,7 @@ example:
 				buildNIP22Tags(&evt, replyEvent, relayHints)
 			} else {
 				// NIP-10 reply
-				if replyEvent.Kind != 1 {
-					evt.Kind = 1111
-					evt.Tags = append(evt.Tags, nostr.Tag{"K", fmt.Sprint(replyEvent.Kind)})
-				}
-
-				// add reply tags per NIP-10
-				rootID := ""
-				rootRelay := ""
-				for _, tag := range replyEvent.Tags {
-					if len(tag) >= 2 && tag[0] == "e" {
-						if len(tag) >= 4 && tag[3] == "root" {
-							rootID = tag[1]
-							if len(tag) >= 3 {
-								rootRelay = tag[2]
-							}
-							break
-						}
-						if rootID == "" {
-							rootID = tag[1]
-							if len(tag) >= 3 {
-								rootRelay = tag[2]
-							}
-						}
-					}
-				}
-				if rootID == "" {
-					// replying to root event
-					evt.Tags = append(evt.Tags,
-						nostr.Tag{"e", replyEvent.ID.Hex(), "", "root"},
-					)
-				} else {
-					// replying to a reply
-					evt.Tags = append(evt.Tags,
-						nostr.Tag{"e", rootID, rootRelay, "root"},
-						nostr.Tag{"e", replyEvent.ID.Hex(), "", "reply"},
-					)
-				}
-				evt.Tags = append(evt.Tags,
-					nostr.Tag{"p", replyEvent.PubKey.Hex()},
-				)
+				buildNIP10ReplyTags(&evt, replyEvent)
 			}
 
 			replyRelays = sys.FetchInboxRelays(ctx, replyEvent.PubKey, 3)
@@ -205,6 +169,46 @@ example:
 		// publish (like event.go)
 		return publishFlow(ctx, c, kr, evt, relays)
 	},
+}
+
+func buildNIP10ReplyTags(evt *nostr.Event, replyEvent *nostr.Event) {
+	rootID := ""
+	rootRelay := ""
+	for _, tag := range replyEvent.Tags {
+		if len(tag) >= 2 && tag[0] == "e" {
+			if len(tag) >= 4 && tag[3] == "mention" {
+				continue
+			}
+			if len(tag) >= 4 && tag[3] == "root" {
+				rootID = tag[1]
+				if len(tag) >= 3 {
+					rootRelay = tag[2]
+				}
+				break
+			}
+			if rootID == "" {
+				rootID = tag[1]
+				if len(tag) >= 3 {
+					rootRelay = tag[2]
+				}
+			}
+		}
+	}
+	if rootID == "" {
+		// replying to root event
+		evt.Tags = append(evt.Tags,
+			nostr.Tag{"e", replyEvent.ID.Hex(), "", "root"},
+		)
+	} else {
+		// replying to a reply
+		evt.Tags = append(evt.Tags,
+			nostr.Tag{"e", rootID, rootRelay, "root"},
+			nostr.Tag{"e", replyEvent.ID.Hex(), "", "reply"},
+		)
+	}
+	evt.Tags = append(evt.Tags,
+		nostr.Tag{"p", replyEvent.PubKey.Hex()},
+	)
 }
 
 func buildNIP22Tags(evt *nostr.Event, target *nostr.Event, relayHints []string) {
