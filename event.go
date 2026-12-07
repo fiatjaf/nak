@@ -209,6 +209,7 @@ example:
 
 		// this is called when we have a valid json from stdin
 		handleEvent := func(stdinEvent string) error {
+			evt.Kind = 0
 			evt.Content = ""
 			evt.CreatedAt = 0
 			evt.Tags = evt.Tags[:0]
@@ -459,8 +460,6 @@ example:
 }
 
 func publishFlow(ctx context.Context, c *cli.Command, kr nostr.Signer, evt nostr.Event, relays []*nostr.Relay) error {
-	doAuth := c.Bool("auth")
-
 	// publish to relays
 	successRelays := make([]string, 0, len(relays))
 	if len(relays) > 0 {
@@ -541,6 +540,7 @@ func publishFlow(ctx context.Context, c *cli.Command, kr nostr.Signer, evt nostr
 		} else {
 			// normal dumb flow
 			for i, relay := range relays {
+				doAuth := c.Bool("auth")
 			publish:
 				cleanUrl, _ := strings.CutPrefix(relay.URL, "wss://")
 				log("publishing to %s... ", color.CyanString(cleanUrl))
