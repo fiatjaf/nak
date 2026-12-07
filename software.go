@@ -39,8 +39,9 @@ var software = &cli.Command{
 	DisableSliceFlagSeparator: true,
 	Commands: []*cli.Command{
 		{
-			Name:  "publish",
-			Usage: "publishes an android app release (application, release and asset events) from a zapstore.yaml-like file",
+			Name:                      "publish",
+			Usage:                     "publishes an android app release (application, release and asset events) from a zapstore.yaml-like file",
+			DisableSliceFlagSeparator: true,
 			Description: `reads metadata from the given yaml file (fields compatible with zapstore.yaml: release_source, name, summary, description, tags, license, website, repository, icon, images, release_notes, supported_nips, min_allowed_version, min_allowed_version_code, plus relays and blossom_servers), applies flags on top of it, then publishes:
   - the kind 32267 application event, if it doesn't exist or differs from what is already published;
   - a kind 30063 release event;
@@ -1252,10 +1253,14 @@ func downloadToTempFile(ctx context.Context, url string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer tmp.Close()
 	if _, err := io.Copy(tmp, resp.Body); err != nil {
+		tmp.Close()
 		os.Remove(tmp.Name())
 		return "", fmt.Errorf("failed to download %s: %w", url, err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		return "", err
 	}
 	return tmp.Name(), nil
 }
