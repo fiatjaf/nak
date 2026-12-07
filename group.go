@@ -832,6 +832,9 @@ write your forum post
 				return publishModerationEvent(ctx, c, 9002, func(evt *nostr.Event, args []string) error {
 					evt.Tags = append(evt.Tags, nostr.Tag{"name", group.Name})
 					evt.Tags = append(evt.Tags, nostr.Tag{"picture", group.Picture})
+					if group.Banner != "" {
+						evt.Tags = append(evt.Tags, nostr.Tag{"banner", group.Banner})
+					}
 					evt.Tags = append(evt.Tags, nostr.Tag{"about", group.About})
 					if group.Restricted {
 						evt.Tags = append(evt.Tags, nostr.Tag{"restricted"})
@@ -1182,8 +1185,20 @@ func parseForumCreateContent(content string) (title string, body string, err err
 	return title, body, nil
 }
 
+func groupRelayHTTPURL(relay string) (string, error) {
+	normalized := nostr.NormalizeURL(relay)
+	if !strings.HasPrefix(normalized, "ws://") && !strings.HasPrefix(normalized, "wss://") {
+		return "", fmt.Errorf("invalid relay URL %q", relay)
+	}
+	return "http" + normalized[2:], nil
+}
+
 func checkRelayLivekitMetadataSupport(ctx context.Context, relay string) error {
-	url := "http" + nostr.NormalizeURL(relay)[2:] + "/.well-known/nip29/livekit"
+	baseURL, err := groupRelayHTTPURL(relay)
+	if err != nil {
+		return err
+	}
+	url := baseURL + "/.well-known/nip29/livekit"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create livekit support request: %w", err)
@@ -1208,7 +1223,11 @@ func requestLivekitJWT(ctx context.Context, c *cli.Command, relay string, identi
 		return "", "", err
 	}
 
-	url := "http" + nostr.NormalizeURL(relay)[2:] + "/.well-known/nip29/livekit/" + identifier
+	baseURL, err := groupRelayHTTPURL(relay)
+	if err != nil {
+		return "", "", err
+	}
+	url := baseURL + "/.well-known/nip29/livekit/" + identifier
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return "", "", fmt.Errorf("failed to create livekit token request: %w", err)
