@@ -115,20 +115,31 @@ var nsite = &cli.Command{
 
 				blossomServers := c.StringSlice("server")
 				if len(blossomServers) != 0 {
+					for _, s := range blossomServers {
+						if !isValidBlossomServerURL(s) {
+							return fmt.Errorf("invalid blossom server URL %q", s)
+						}
+					}
 					manifest.Servers = blossomServers
 				} else {
 					servers := sys.FetchBlossomServerList(ctx, pk)
-					if len(servers.Items) == 0 {
-						return fmt.Errorf("no blossom servers advertised in manifest or kind:10063")
+					for _, s := range servers.Items {
+						if isValidBlossomServerURL(s.Value()) {
+							blossomServers = append(blossomServers, s.Value())
+						}
 					}
-					blossomServers = make([]string, len(servers.Items))
-					for i, s := range servers.Items {
-						blossomServers[i] = s.Value()
+					if len(blossomServers) == 0 {
+						return fmt.Errorf("no blossom servers advertised in manifest or kind:10063")
 					}
 				}
 
+				walkDir, err := filepath.EvalSymlinks(dir)
+				if err != nil {
+					return fmt.Errorf("failed to resolve directory %s: %w", dir, err)
+				}
+
 				var paths, relPaths []string
-				if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+				if err := filepath.WalkDir(walkDir, func(path string, d os.DirEntry, err error) error {
 					if err != nil {
 						return err
 					}
@@ -136,7 +147,7 @@ var nsite = &cli.Command{
 						return nil
 					}
 
-					relPath, err := filepath.Rel(dir, path)
+					relPath, err := filepath.Rel(walkDir, path)
 					if err != nil {
 						return fmt.Errorf("failed to get relative path for %s: %w", path, err)
 					}
@@ -173,25 +184,29 @@ var nsite = &cli.Command{
 				for i, results := range mc.UploadFilePaths(ctx, paths) {
 					path := paths[i]
 
-					var hhash string
+					var hash [32]byte
+					var hasHash bool
 					var uploadErrors []error
 					for _, res := range results {
 						if res.Err != nil {
 							uploadErrors = append(uploadErrors, fmt.Errorf("%s: %w", res.Server, res.Err))
-							log("failed to upload %s to %s: %s\n", color.GreenString(path), color.YellowString(res.Server), res.Err)
+							log("failed to upload %s to %s: %s\n", color.GreenString("%s", path), color.YellowString("%s", res.Server), res.Err)
 							continue
 						}
-						hhash = res.Blob.SHA256
-						log("uploaded %s to %s as %s\n", color.GreenString(path), color.YellowString(res.Server), color.CyanString(hhash))
+						decoded, err := decodeBlossomSHA256(res.Blob.SHA256)
+						if err != nil {
+							uploadErrors = append(uploadErrors, fmt.Errorf("%s: %w", res.Server, err))
+							log("failed to upload %s to %s: %s\n", color.GreenString("%s", path), color.YellowString("%s", res.Server), err)
+							continue
+						}
+						hash = decoded
+						hasHash = true
+						log("uploaded %s to %s as %s\n", color.GreenString("%s", path), color.YellowString("%s", res.Server), color.CyanString("%s", res.Blob.SHA256))
 					}
-					if hhash == "" {
+					if !hasHash {
 						return fmt.Errorf("failed to upload %s to any blossom server: %w", path, errors.Join(uploadErrors...))
 					}
 
-					var hash [32]byte
-					if _, err := hex.Decode(hash[:], []byte(hhash)); err != nil {
-						return fmt.Errorf("invalid blob hash '%s': %w", hhash, err)
-					}
 					manifest.Paths[relPaths[i]] = hash
 				}
 
@@ -319,30 +334,36 @@ var nsite = &cli.Command{
 					return fmt.Errorf("invalid nsite %s: %w", res.Event, err)
 				}
 
-				blossomServers := mnf.Servers
+				var blossomServers []string
+				for _, s := range mnf.Servers {
+					if isValidBlossomServerURL(s) {
+						blossomServers = nostr.AppendUnique(blossomServers, s)
+					}
+				}
 				if len(blossomServers) == 0 {
 					servers := sys.FetchBlossomServerList(ctx, res.Event.PubKey)
-					if len(servers.Items) == 0 {
-						blossomServers = []string{}
-					} else {
-						blossomServers = make([]string, len(servers.Items))
-						for i, s := range servers.Items {
-							blossomServers[i] = s.Value()
+					for _, s := range servers.Items {
+						if isValidBlossomServerURL(s.Value()) {
+							blossomServers = nostr.AppendUnique(blossomServers, s.Value())
 						}
 					}
 				}
-				blossomServers = nostr.AppendUnique(blossomServers, c.StringSlice("server")...)
+				for _, s := range c.StringSlice("server") {
+					if !isValidBlossomServerURL(s) {
+						return fmt.Errorf("invalid blossom server URL %q", s)
+					}
+					blossomServers = nostr.AppendUnique(blossomServers, s)
+				}
 				if len(blossomServers) == 0 {
 					return fmt.Errorf("no blossom servers advertised in manifest or kind:10063")
 				}
 
 				mc := blossom.NewMultiClient(blossomServers, readOnlySigner)
 				for path, hash := range mnf.Paths {
-					relPath := strings.TrimPrefix(path, "/")
-					if !filepath.IsLocal(relPath) {
-						return fmt.Errorf("manifest path %q escapes output directory", path)
+					fullPath, err := resolveNsiteOutputPath(outputDir, path)
+					if err != nil {
+						return err
 					}
-					fullPath := filepath.Join(outputDir, filepath.FromSlash(relPath))
 					if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 						return fmt.Errorf("failed to create %s: %w", filepath.Dir(fullPath), err)
 					}
@@ -367,4 +388,28 @@ var nsite = &cli.Command{
 			},
 		},
 	},
+}
+
+func isValidBlossomServerURL(raw string) bool {
+	u := nostr.NormalizeURL(raw)
+	return strings.HasPrefix(u, "ws://") || strings.HasPrefix(u, "wss://")
+}
+
+func decodeBlossomSHA256(h string) ([32]byte, error) {
+	var hash [32]byte
+	if len(h) != 64 {
+		return hash, fmt.Errorf("invalid blob hash '%s'", h)
+	}
+	if _, err := hex.Decode(hash[:], []byte(h)); err != nil {
+		return hash, fmt.Errorf("invalid blob hash '%s': %w", h, err)
+	}
+	return hash, nil
+}
+
+func resolveNsiteOutputPath(outputDir, manifestPath string) (string, error) {
+	relPath := strings.TrimPrefix(manifestPath, "/")
+	if !filepath.IsLocal(relPath) || filepath.Clean(relPath) == "." {
+		return "", fmt.Errorf("manifest path %q escapes output directory", manifestPath)
+	}
+	return filepath.Join(outputDir, filepath.FromSlash(relPath)), nil
 }
