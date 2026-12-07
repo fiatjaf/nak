@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 
 	"fiatjaf.com/nostr"
@@ -207,15 +208,29 @@ func (rtpr *RelayThirdPartyRemote) SendClose() error {
 
 var thirdPartyRemoteEndOfMessages = errors.New("the-end")
 
-func (rtpr *RelayThirdPartyRemote) Receive() (string, error) {
-	if msg, ok := <-rtpr.messages; ok {
-		return msg, nil
+func (rtpr *RelayThirdPartyRemote) Receive(ctx context.Context) (string, error) {
+	var relayDone <-chan struct{}
+	if rtpr.relay != nil {
+		relayDone = rtpr.relay.Context().Done()
 	}
-	// channel closed by fail()
-	if err := rtpr.getErr(); err != nil {
-		return "", err
+	select {
+	case msg, ok := <-rtpr.messages:
+		if ok {
+			return msg, nil
+		}
+		// channel closed by fail()
+		if err := rtpr.getErr(); err != nil {
+			return "", err
+		}
+		return "", thirdPartyRemoteEndOfMessages
+	case <-relayDone:
+		if err := rtpr.getErr(); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("relay %s disconnected", rtpr.relay.URL)
+	case <-ctx.Done():
+		return "", context.Cause(ctx)
 	}
-	return "", thirdPartyRemoteEndOfMessages
 }
 
 func NewThirdPartyNegentropy(peerA, peerB *RelayThirdPartyRemote, filter nostr.Filter) *ThirdPartyNegentropy {
@@ -247,7 +262,7 @@ func (n *ThirdPartyNegentropy) Run(ctx context.Context) error {
 
 	for {
 		// receive message from A
-		msgA, err := n.PeerA.Receive()
+		msgA, err := n.PeerA.Receive(ctx)
 		if err != nil {
 			return err
 		}
@@ -301,7 +316,7 @@ func (n *ThirdPartyNegentropy) Run(ctx context.Context) error {
 		}
 
 		// receive message from B
-		msgB, err := n.PeerB.Receive()
+		msgB, err := n.PeerB.Receive(ctx)
 		if err != nil {
 			return err
 		}
@@ -439,7 +454,7 @@ func parseMessageBuildNext(
 			}
 
 		case negentropy.FingerprintMode:
-			_, err = reader.Read(acc.Buf[0:negentropy.FingerprintSize] /* use this buffer as a dummy */)
+			_, err = io.ReadFull(reader, acc.Buf[0:negentropy.FingerprintSize] /* use this buffer as a dummy */)
 			if err != nil {
 				return "", err
 			}
@@ -464,7 +479,7 @@ func parseMessageBuildNext(
 			for range numIds {
 				id := nostr.ID{}
 
-				_, err = reader.Read(id[:])
+				_, err = io.ReadFull(reader, id[:])
 				if err != nil {
 					return "", err
 				}
