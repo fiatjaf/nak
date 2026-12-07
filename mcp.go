@@ -80,9 +80,9 @@ var mcpServer = &cli.Command{
 			result := strings.Builder{}
 			result.WriteString(
 				fmt.Sprintf("the event we generated has id '%s', kind '%d' and is signed by pubkey '%s'. ",
-					evt.ID,
+					evt.ID.Hex(),
 					evt.Kind,
-					evt.PubKey,
+					evt.PubKey.Hex(),
 				),
 			)
 
@@ -122,19 +122,19 @@ var mcpServer = &cli.Command{
 				pm := sys.FetchProfileMetadata(ctx, data.(nostr.PubKey))
 				return mcp.NewToolResultText(
 					fmt.Sprintf("this is a Nostr profile named '%s', their public key is '%s'",
-						pm.ShortName(), pm.PubKey),
+						pm.ShortName(), pm.PubKey.Hex()),
 				), nil
 			case "nprofile":
 				pm, _ := sys.FetchProfileFromInput(ctx, uri)
 				return mcp.NewToolResultText(
 					fmt.Sprintf("this is a Nostr profile named '%s', their public key is '%s'",
-						pm.ShortName(), pm.PubKey),
+						pm.ShortName(), pm.PubKey.Hex()),
 				), nil
 			case "nevent":
 				event, _, err := sys.FetchSpecificEventFromInput(ctx, uri, sdk.FetchSpecificEventParameters{
 					WithRelays: false,
 				})
-				if err != nil {
+				if err != nil || event == nil {
 					return mcp.NewToolResultError("couldn't find this event anywhere"), nil
 				}
 
@@ -175,8 +175,11 @@ var mcpServer = &cli.Command{
 					filter.Limit = int(limit)
 				}
 
+				searchCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+
 				l := 0
-				for result := range sys.Pool.FetchMany(ctx, []string{"relay.nostr.band", "nostr.wine", "search.nos.social"}, filter, nostr.SubscriptionOptions{
+				for result := range sys.Pool.FetchMany(searchCtx, []string{"relay.nostr.band", "nostr.wine", "search.nos.social"}, filter, nostr.SubscriptionOptions{
 					Label: "nak-mcp-search",
 				}) {
 					l++
@@ -185,6 +188,7 @@ var mcpServer = &cli.Command{
 						l, pm.ShortName(), pm.PubKey.Hex(), pm.About))
 
 					if l >= int(limit) {
+						cancel()
 						break
 					}
 				}
@@ -305,15 +309,19 @@ var mcpServer = &cli.Command{
 			result := strings.Builder{}
 			result.WriteString(fmt.Sprintf("search results for '%s':\n\n", search))
 
+			searchCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+
 			l := 0
-			for event := range sys.Pool.FetchMany(ctx, relays, filter, nostr.SubscriptionOptions{
+			for event := range sys.Pool.FetchMany(searchCtx, relays, filter, nostr.SubscriptionOptions{
 				Label: "nak-mcp-search",
 			}) {
 				l++
 				result.WriteString(fmt.Sprintf("result %d\nID: %s\nKind: %d\nAuthor: %s\nContent: %s\n---\n",
-					l, event.ID, event.Kind, event.PubKey.Hex(), event.Content))
+					l, event.ID.Hex(), event.Kind, event.PubKey.Hex(), event.Content))
 
 				if l >= int(limit) {
+					cancel()
 					break
 				}
 			}
