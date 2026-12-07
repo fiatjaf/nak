@@ -162,8 +162,10 @@ var serve = &cli.Command{
 					for evt := range db.QueryEvents(nostr.Filter{Kinds: []nostr.Kind{nostr.Kind(30617)}}, 500) {
 						gitAnnounced++
 						identifier := evt.Tags.GetD()
-						if info, err := os.Stat(filepath.Join(repoDir, identifier)); err == nil && info.IsDir() {
-							gitStored++
+						if identifier != "" {
+							if info, err := os.Stat(filepath.Join(repoDir, evt.PubKey.Hex(), identifier)); err == nil && info.IsDir() {
+								gitStored++
+							}
 						}
 					}
 					graspMsg = fmt.Sprintf("git announced: %s, git stored: %s, ",
@@ -232,15 +234,6 @@ var serve = &cli.Command{
 			}
 		}
 
-		ln, err := net.Listen("tcp", net.JoinHostPort(hostname, strconv.Itoa(port)))
-		if err != nil {
-			return err
-		}
-
-		go func() {
-			exited <- http.Serve(ln, rl)
-		}()
-
 		// relay logging
 		rl.OnRequest = func(ctx context.Context, filter nostr.Filter) (reject bool, msg string) {
 			if c.Bool("auth") {
@@ -288,6 +281,15 @@ var serve = &cli.Command{
 			printStatus()
 			return false, ""
 		}
+
+		ln, err := net.Listen("tcp", net.JoinHostPort(hostname, strconv.Itoa(port)))
+		if err != nil {
+			return err
+		}
+
+		go func() {
+			exited <- http.Serve(ln, rl)
+		}()
 
 		log("%s relay running at %s", color.HiRedString(">"), colors.boldf("ws://%s:%d", hostname, port))
 		if c.Bool("grasp") {
