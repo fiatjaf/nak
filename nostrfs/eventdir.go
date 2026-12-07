@@ -48,6 +48,9 @@ func (r *NostrRoot) FetchAndCreateEventDir(
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
 	}
+	if event == nil {
+		return nil, fmt.Errorf("event not found")
+	}
 
 	return r.CreateEventDir(parent, event), nil
 }
@@ -206,7 +209,7 @@ func (r *NostrRoot) CreateEventDir(
 				), true)
 			} else {
 				nevent := nip19.EncodePointer(pointer)
-				h.AddChild("@parent", h.NewPersistentInode(
+				h.AddChild("@root", h.NewPersistentInode(
 					r.ctx,
 					&fs.MemSymlink{
 						Data: []byte(r.wd + "/" + nevent),

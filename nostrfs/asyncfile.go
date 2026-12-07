@@ -2,7 +2,7 @@ package nostrfs
 
 import (
 	"context"
-	"sync/atomic"
+	"sync"
 	"syscall"
 
 	"fiatjaf.com/nostr"
@@ -12,11 +12,11 @@ import (
 
 type AsyncFile struct {
 	fs.Inode
-	ctx     context.Context
-	fetched atomic.Bool
-	data    []byte
-	ts      nostr.Timestamp
-	load    func() ([]byte, nostr.Timestamp)
+	ctx  context.Context
+	once sync.Once
+	data []byte
+	ts   nostr.Timestamp
+	load func() ([]byte, nostr.Timestamp)
 }
 
 var (
@@ -24,10 +24,14 @@ var (
 	_ = (fs.NodeGetattrer)((*AsyncFile)(nil))
 )
 
-func (af *AsyncFile) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	if af.fetched.CompareAndSwap(false, true) {
+func (af *AsyncFile) ensureLoaded() {
+	af.once.Do(func() {
 		af.data, af.ts = af.load()
-	}
+	})
+}
+
+func (af *AsyncFile) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	af.ensureLoaded()
 
 	out.Size = uint64(len(af.data))
 	out.Mtime = uint64(af.ts)
@@ -35,9 +39,7 @@ func (af *AsyncFile) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.Att
 }
 
 func (af *AsyncFile) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
-	if af.fetched.CompareAndSwap(false, true) {
-		af.data, af.ts = af.load()
-	}
+	af.ensureLoaded()
 
 	return nil, fuse.FOPEN_KEEP_CACHE, 0
 }
@@ -48,6 +50,10 @@ func (af *AsyncFile) Read(
 	dest []byte,
 	off int64,
 ) (fuse.ReadResult, syscall.Errno) {
+	af.ensureLoaded()
+	if off < 0 || off >= int64(len(af.data)) {
+		return fuse.ReadResultData(nil), 0
+	}
 	end := int(off) + len(dest)
 	if end > len(af.data) {
 		end = len(af.data)

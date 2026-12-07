@@ -52,12 +52,11 @@ func (f *WriteableFile) Write(ctx context.Context, fh fs.FileHandle, data []byte
 	offset := int(off)
 	end := offset + len(data)
 	if len(f.data) < end {
-		newData := make([]byte, offset+len(data))
+		newData := make([]byte, end)
 		copy(newData, f.data)
 		f.data = newData
 	}
 	copy(f.data[offset:], data)
-	f.data = f.data[0:end]
 
 	f.onWrite(string(f.data))
 	return uint32(len(data)), fs.OK
@@ -71,10 +70,34 @@ func (f *WriteableFile) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse
 	return fs.OK
 }
 
-func (f *WriteableFile) Setattr(_ context.Context, _ fs.FileHandle, in *fuse.SetAttrIn, _ *fuse.AttrOut) syscall.Errno {
-	f.attr.Mtime = in.Mtime
-	f.attr.Atime = in.Atime
-	f.attr.Ctime = in.Ctime
+func (f *WriteableFile) Setattr(_ context.Context, _ fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if sz, ok := in.GetSize(); ok {
+		size := int(sz)
+		if size < len(f.data) {
+			f.data = f.data[:size]
+		} else if size > len(f.data) {
+			newData := make([]byte, size)
+			copy(newData, f.data)
+			f.data = newData
+		}
+		f.onWrite(string(f.data))
+	}
+	if mt, ok := in.GetMTime(); ok {
+		f.attr.Mtime = uint64(mt.Unix())
+	}
+	if at, ok := in.GetATime(); ok {
+		f.attr.Atime = uint64(at.Unix())
+	}
+	if ct, ok := in.GetCTime(); ok {
+		f.attr.Ctime = uint64(ct.Unix())
+	}
+	if out != nil {
+		out.Attr = f.attr
+		out.Attr.Size = uint64(len(f.data))
+	}
 	return fs.OK
 }
 
@@ -85,9 +108,9 @@ func (f *WriteableFile) Flush(ctx context.Context, fh fs.FileHandle) syscall.Err
 func (f *WriteableFile) Read(ctx context.Context, fh fs.FileHandle, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	end := int(off) + len(dest)
-	if end > len(f.data) {
-		end = len(f.data)
+	if off < 0 || off >= int64(len(f.data)) {
+		return fuse.ReadResultData(nil), fs.OK
 	}
-	return fuse.ReadResultData(f.data[off:end]), fs.OK
+	n := copy(dest, f.data[off:])
+	return fuse.ReadResultData(dest[:n]), fs.OK
 }

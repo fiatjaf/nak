@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -77,7 +78,7 @@ func (e *EntityDir) Create(
 
 func (e *EntityDir) Unlink(ctx context.Context, name string) syscall.Errno {
 	switch name {
-	case "content" + kindToExtension(e.event.Kind):
+	case "content." + kindToExtension(e.event.Kind):
 		e.updating.content = e.event.Content
 		return syscall.ENOTDIR
 	case "title":
@@ -188,7 +189,7 @@ func (e *EntityDir) OnAdd(_ context.Context) {
 
 		if refsdir == nil {
 			refsdir = e.NewPersistentInode(e.root.ctx, &fs.Inode{}, fs.StableAttr{Mode: syscall.S_IFDIR})
-			e.root.AddChild("references", refsdir, true)
+			e.AddChild("references", refsdir, true)
 		}
 		refsdir.AddChild(fmt.Sprintf("ref_%02d", i), refsdir.NewPersistentInode(
 			e.root.ctx,
@@ -225,7 +226,7 @@ func (e *EntityDir) OnAdd(_ context.Context) {
 					}
 					defer resp.Body.Close()
 					if resp.StatusCode >= 300 {
-						log("failed to load image %s: %s\n", url, err)
+						log("failed to load image %s: %s\n", url, resp.Status)
 						return nil, 0
 					}
 					w := &bytes.Buffer{}
@@ -304,7 +305,9 @@ func (e *EntityDir) handleWrite() {
 			Tags:      make(nostr.Tags, len(e.event.Tags)),
 			CreatedAt: nostr.Now(),
 		}
-		copy(evt.Tags, e.event.Tags) // copy tags because that's the rule
+		for i, tag := range e.event.Tags {
+			evt.Tags[i] = slices.Clone(tag)
+		}
 		if e.updating.title != "" {
 			if titleTag := evt.Tags.Find("title"); titleTag != nil {
 				titleTag[1] = e.updating.title
@@ -330,12 +333,10 @@ func (e *EntityDir) handleWrite() {
 			}
 
 			tag := ref.Pointer.AsTag()
-			key := tag[0]
-			val := tag[1]
-			if key == "e" || key == "a" {
-				key = "q"
+			if tag[0] == "e" || tag[0] == "a" {
+				tag[0] = "q"
 			}
-			if existing := evt.Tags.FindWithValue(key, val); existing == nil {
+			if existing := evt.Tags.FindWithValue(tag[0], tag[1]); existing == nil {
 				evt.Tags = append(evt.Tags, tag)
 			}
 		}
@@ -391,6 +392,9 @@ func (r *NostrRoot) FetchAndCreateEntityDir(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch: %w", err)
+	}
+	if event == nil {
+		return nil, fmt.Errorf("event not found")
 	}
 
 	return r.CreateEntityDir(parent, event), nil
