@@ -48,7 +48,7 @@ func (n *ViewDir) Create(
 	mode uint32,
 	out *fuse.EntryOut,
 ) (node *fs.Inode, fh fs.FileHandle, fuseFlags uint32, errno syscall.Errno) {
-	if !n.createable || n.root.rootPubKey != n.filter.Authors[0] {
+	if !n.createable || n.root.signer == nil || n.root.rootPubKey != n.filter.Authors[0] {
 		return nil, nil, 0, syscall.EPERM
 	}
 	if n.publisher == nil {
@@ -153,7 +153,7 @@ func (n *ViewDir) publishNote() {
 		log("failed to sign: %s\n", err)
 		return
 	}
-	log(evt.String() + "\n")
+	log("%s\n", evt.String())
 
 	log("publishing to %d relays... ", len(relays))
 	success := false
@@ -175,6 +175,7 @@ func (n *ViewDir) publishNote() {
 	log("\n")
 
 	if success {
+		n.publishing.note = ""
 		n.RmChild("new")
 		n.AddChild(evt.ID.Hex(), n.root.CreateEventDir(n, &evt), true)
 		log("event published as %s and updated locally.\n", color.BlueString(evt.ID.Hex()))
@@ -193,7 +194,7 @@ func (n *ViewDir) Getattr(_ context.Context, f fs.FileHandle, out *fuse.AttrOut)
 }
 
 func (n *ViewDir) Opendir(ctx context.Context) syscall.Errno {
-	if n.fetched.CompareAndSwap(true, true) {
+	if !n.fetched.CompareAndSwap(false, true) {
 		return fs.OK
 	}
 
@@ -206,6 +207,7 @@ func (n *ViewDir) Opendir(ctx context.Context) syscall.Errno {
 		n.filter.Since = aMonthAgo
 
 		filter := n.filter
+		filter.Since = 0
 		filter.Until = aMonthAgo
 
 		n.AddChild("@previous", n.NewPersistentInode(
@@ -215,6 +217,7 @@ func (n *ViewDir) Opendir(ctx context.Context) syscall.Errno {
 				filter:      filter,
 				relays:      n.relays,
 				replaceable: n.replaceable,
+				paginate:    true,
 			},
 			fs.StableAttr{Mode: syscall.S_IFDIR},
 		), true)

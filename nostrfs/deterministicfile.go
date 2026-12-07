@@ -41,6 +41,9 @@ func (f *DeterministicFile) Getattr(ctx context.Context, fh fs.FileHandle, out *
 func (f *DeterministicFile) Read(ctx context.Context, fh fs.FileHandle, dest []byte, off int64) (fuse.ReadResult, syscall.Errno) {
 	_, _, content := f.get()
 	data := unsafe.Slice(unsafe.StringData(content), len(content))
+	if off < 0 || off >= int64(len(data)) {
+		return fuse.ReadResultData(nil), fs.OK
+	}
 
 	end := int(off) + len(dest)
 	if end > len(data) {
