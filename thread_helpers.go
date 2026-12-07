@@ -107,7 +107,7 @@ func printThreadedComments(
 			created := c.CreatedAt.Time().Format(time.DateTime)
 
 			if withColor {
-				fmt.Fprintln(w, indent+color.CyanString("["+c.ID.Hex()[0:6]+"]"), color.HiBlueString(author), color.HiBlackString(created))
+				fmt.Fprintln(w, indent+color.CyanString("[%s]", c.ID.Hex()[0:6]), color.HiBlueString("%s", author), color.HiBlackString("%s", created))
 			} else {
 				fmt.Fprintln(w, indent+"["+c.ID.Hex()[0:6]+"] "+author+" "+created)
 			}
@@ -160,8 +160,8 @@ func printThreadMetadata(
 	value := func(s string) string { return s }
 	statusValue := func(s string) string { return s }
 	if withColors {
-		label = func(s string) string { return color.CyanString(s) }
-		value = func(s string) string { return color.HiWhiteString(s) }
+		label = func(s string) string { return color.CyanString("%s", s) }
+		value = func(s string) string { return color.HiWhiteString("%s", s) }
 		statusValue = colorizeGitStatus
 	}
 

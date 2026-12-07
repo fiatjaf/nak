@@ -85,33 +85,33 @@ example usage:
 			}
 
 			if pm.Name != "" {
-				stdout(colors.bold("name:"), color.HiBlueString(pm.Name))
+				stdout(colors.bold("name:"), color.HiBlueString("%s", pm.Name))
 			}
 			if pm.DisplayName != "" {
-				stdout(colors.bold("display_name:"), color.HiBlueString(pm.DisplayName))
+				stdout(colors.bold("display_name:"), color.HiBlueString("%s", pm.DisplayName))
 			}
 			if pm.About != "" {
-				stdout(colors.bold("about:"), color.HiBlueString(pm.About))
+				stdout(colors.bold("about:"), color.HiBlueString("%s", pm.About))
 			}
 			if pm.Picture != "" {
-				stdout(colors.bold("picture:"), color.HiBlueString(pm.Picture))
+				stdout(colors.bold("picture:"), color.HiBlueString("%s", pm.Picture))
 			}
 			if pm.Banner != "" {
-				stdout(colors.bold("banner:"), color.HiBlueString(pm.Banner))
+				stdout(colors.bold("banner:"), color.HiBlueString("%s", pm.Banner))
 			}
 			if pm.Website != "" {
-				stdout(colors.bold("website:"), color.HiBlueString(pm.Website))
+				stdout(colors.bold("website:"), color.HiBlueString("%s", pm.Website))
 			}
 			if pm.NIP05 != "" {
 				isValid := pm.NIP05Valid(ctx)
 				if isValid {
-					stdout(colors.bold("nip05:"), color.HiGreenString(pm.NIP05), color.HiGreenString("(verified)"))
+					stdout(colors.bold("nip05:"), color.HiGreenString("%s", pm.NIP05), color.HiGreenString("(verified)"))
 				} else {
-					stdout(colors.bold("nip05:"), color.HiRedString(pm.NIP05), color.HiRedString("(not verified)"))
+					stdout(colors.bold("nip05:"), color.HiRedString("%s", pm.NIP05), color.HiRedString("(not verified)"))
 				}
 			}
 			if pm.LUD16 != "" {
-				stdout(colors.bold("lud16:"), color.HiBlueString(pm.LUD16))
+				stdout(colors.bold("lud16:"), color.HiBlueString("%s", pm.LUD16))
 			}
 
 			if len(relayList.Items) > 0 {
@@ -125,7 +125,7 @@ example usage:
 					} else if relay.Outbox {
 						access = "write"
 					}
-					stdout("  ", color.HiBlueString(relay.URL), color.HiCyanString("(%s)", access))
+					stdout("  ", color.HiBlueString("%s", relay.URL), color.HiCyanString("(%s)", access))
 				}
 			}
 
