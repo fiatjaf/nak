@@ -2245,7 +2245,11 @@ please fix
 
 					if state != nil {
 						remoteName := gitRemoteName(url)
-						refSpec := fmt.Sprintf("refs/remotes/%s/HEAD", remoteName)
+						headBranch := state.HEAD
+						if headBranch == "" {
+							headBranch = "HEAD"
+						}
+						refSpec := fmt.Sprintf("refs/remotes/%s/%s", remoteName, headBranch)
 						lsRemoteCmd := exec.Command("git", "rev-parse", "--verify", refSpec)
 						commitOutput, err := lsRemoteCmd.Output()
 						if err != nil {
@@ -2798,17 +2802,16 @@ func gitFetchPullRequestIntoRef(ctx context.Context, repo nip34.Repository, prEv
 		// first try fetching the server ref that send/update pushed the tip to,
 		// which works even on servers that don't serve arbitrary commit hashes
 		log("fetching %s from %s...\n", color.CyanString(serverRef), color.BlueString(url))
-		fetchRefCmd := exec.Command("git", "fetch", url, fmt.Sprintf("+%s:%s", serverRef, refName))
+		fetchRefCmd := exec.Command("git", "fetch", url, serverRef)
 		fetchRefCmd.Stderr = os.Stderr
 		if err := fetchRefCmd.Run(); err == nil {
-			if !gitHashRe.MatchString(commit) {
-				return refName, commit, nil
-			}
-
-			// make sure the server actually served the tip declared in the signed event
-			// (the declared tip may be abbreviated, so compare by prefix)
-			if output, err := exec.Command("git", "rev-parse", refName).Output(); err == nil &&
-				strings.HasPrefix(strings.TrimSpace(string(output)), commit) {
+			output, revErr := exec.Command("git", "rev-parse", "FETCH_HEAD").Output()
+			fetchedCommit := strings.TrimSpace(string(output))
+			if revErr == nil && fetchedCommit != "" &&
+				(!gitHashRe.MatchString(commit) || strings.HasPrefix(fetchedCommit, commit)) {
+				if err := exec.Command("git", "update-ref", refName, fetchedCommit).Run(); err != nil {
+					return "", "", fmt.Errorf("fetched ref %s but failed to create ref %s: %w", serverRef, refName, err)
+				}
 				return refName, commit, nil
 			}
 
@@ -3237,30 +3240,37 @@ func gitSetupRemotes(ctx context.Context, dir string, repo nip34.Repository) {
 
 		if strings.HasPrefix(remote, "nip34/grasp/") {
 			graspURL := rebuildGraspURLFromRemote(remote)
+			normalizedGraspURL := nostr.NormalizeURL(graspURL)
 
-			getUrlCmd := exec.Command("git", "remote", "get-url", remote)
-			if dir != "" {
-				getUrlCmd.Dir = dir
-			}
-			if output, err := getUrlCmd.Output(); err != nil {
-				panic(fmt.Errorf("failed to read remote (%s) url from git: %s", remote, err))
-			} else {
-				// check if the remote url is correct so we can update it if not
-				gitURL := fmt.Sprintf("http%s/%s/%s.git", nostr.NormalizeURL(graspURL)[2:], nip19.EncodeNpub(repo.PubKey), repo.ID)
-				if strings.TrimSpace(string(output)) != gitURL {
-					goto delete
+			shouldDelete := !strings.HasPrefix(normalizedGraspURL, "ws://") && !strings.HasPrefix(normalizedGraspURL, "wss://")
+			if !shouldDelete {
+				getUrlCmd := exec.Command("git", "remote", "get-url", remote)
+				if dir != "" {
+					getUrlCmd.Dir = dir
+				}
+				if output, err := getUrlCmd.Output(); err != nil {
+					panic(fmt.Errorf("failed to read remote (%s) url from git: %s", remote, err))
+				} else {
+					// check if the remote url is correct so we can update it if not
+					gitURL := fmt.Sprintf("http%s/%s/%s.git", normalizedGraspURL[2:], nip19.EncodeNpub(repo.PubKey), repo.ID)
+					if strings.TrimSpace(string(output)) != gitURL {
+						shouldDelete = true
+					}
 				}
 			}
 
 			// check if this remote is not present in our grasp list anymore
-			if !slices.Contains(repo.Relays, nostr.NormalizeURL(graspURL)) {
-				goto delete
+			if !shouldDelete && !slices.ContainsFunc(repo.Relays, func(r string) bool {
+				return nostr.NormalizeURL(r) == normalizedGraspURL
+			}) {
+				shouldDelete = true
 			}
 
-			existing = append(existing, remote)
-			continue
+			if !shouldDelete {
+				existing = append(existing, remote)
+				continue
+			}
 
-		delete:
 			logverbose("deleting remote %s\n", remote)
 			delCmd := exec.Command("git", "remote", "remove", remote)
 			if dir != "" {
@@ -3277,8 +3287,12 @@ func gitSetupRemotes(ctx context.Context, dir string, repo nip34.Repository) {
 
 	// create new remotes for each grasp server
 	for _, relay := range repo.Relays {
+		normalizedRelay := nostr.NormalizeURL(relay)
+		if !strings.HasPrefix(normalizedRelay, "ws://") && !strings.HasPrefix(normalizedRelay, "wss://") {
+			continue
+		}
 		remote := gitRemoteName(relay)
-		gitURL := fmt.Sprintf("http%s/%s/%s.git", nostr.NormalizeURL(relay)[2:], nip19.EncodeNpub(repo.PubKey), repo.ID)
+		gitURL := fmt.Sprintf("http%s/%s/%s.git", normalizedRelay[2:], nip19.EncodeNpub(repo.PubKey), repo.ID)
 
 		if slices.Contains(existing, remote) {
 			continue
@@ -3761,6 +3775,9 @@ func (localConfig Nip34Config) ToRepository() nip34.Repository {
 	}
 	for _, server := range localConfig.GraspServers {
 		graspServerURL := nostr.NormalizeURL(server)
+		if !strings.HasPrefix(graspServerURL, "ws://") && !strings.HasPrefix(graspServerURL, "wss://") {
+			continue
+		}
 		url := fmt.Sprintf("http%s/%s/%s.git",
 			graspServerURL[2:], nip19.EncodeNpub(localRepo.PubKey), localConfig.Identifier)
 		localRepo.Clone = append(localRepo.Clone, url)
