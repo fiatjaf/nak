@@ -32,55 +32,16 @@ var curl = &cli.Command{
 		}
 
 		// cowboy parsing of curl flags to get the data we need for nip98
-		var url string
-		var method string
-		var presumedMethod string
-
-		curlBodyBuildingFlags := []string{
-			"-d",
-			"--data",
-			"--data-binary",
-			"--data-ascii",
-			"--data-raw",
-			"--data-urlencode",
-			"-F",
-			"--form",
-			"--form-string",
-			"--form-escape",
-			"--upload-file",
+		if len(curlFlags) < 2 {
+			args := c.Args().Slice()
+			curlFlags = make([]string, 2, len(args)+2)
+			curlFlags = append(curlFlags, args...)
 		}
 
-		nextIsMethod := false
-		for _, f := range curlFlags {
-			if nextIsMethod {
-				method = f
-				method, _ = strings.CutPrefix(method, `"`)
-				method, _ = strings.CutSuffix(method, `"`)
-				method = strings.ToUpper(method)
-			} else if strings.HasPrefix(f, "https://") || strings.HasPrefix(f, "http://") {
-				url = f
-			} else if f == "--request" || f == "-X" {
-				nextIsMethod = true
-				continue
-			} else if slices.Contains(curlBodyBuildingFlags, f) ||
-				slices.ContainsFunc(curlBodyBuildingFlags, func(s string) bool {
-					return strings.HasPrefix(f, s)
-				}) {
-				presumedMethod = "POST"
-			}
-			nextIsMethod = false
-		}
+		url, method := parseCurlArgs(curlFlags[2:])
 
 		if url == "" {
 			return fmt.Errorf("can't create nip98 event: target url is empty")
-		}
-
-		if method == "" {
-			if presumedMethod != "" {
-				method = presumedMethod
-			} else {
-				method = "GET"
-			}
 		}
 
 		// make and sign event
@@ -116,29 +77,108 @@ var curl = &cli.Command{
 	},
 }
 
-func realCurl() error {
-	curlFlags = make([]string, 2, max(len(os.Args)-4, 2))
-	keyFlags := make([]string, 0, 5)
+func parseCurlArgs(args []string) (url, method string) {
+	var presumedMethod string
 
-	for i := 0; i < len(os.Args[2:]); i++ {
-		arg := os.Args[i+2]
-		if slices.ContainsFunc(defaultKeyFlags, func(f cli.Flag) bool {
-			bareArg, _ := strings.CutPrefix(arg, "-")
-			bareArg, _ = strings.CutPrefix(bareArg, "-")
-			return slices.Contains(f.Names(), bareArg)
-		}) {
-			keyFlags = append(keyFlags, arg)
-			if arg != "--prompt-sec" {
-				i++
-				if i+2 >= len(os.Args) {
-					break
-				}
-				keyFlags = append(keyFlags, os.Args[i+2])
-			}
-		} else {
-			curlFlags = append(curlFlags, arg)
+	curlBodyBuildingFlags := []string{
+		"-d",
+		"--data",
+		"--data-binary",
+		"--data-ascii",
+		"--data-raw",
+		"--data-urlencode",
+		"-F",
+		"--form",
+		"--form-string",
+		"--form-escape",
+	}
+
+	normalizeMethod := func(m string) string {
+		m, _ = strings.CutPrefix(m, `"`)
+		m, _ = strings.CutSuffix(m, `"`)
+		return strings.ToUpper(m)
+	}
+
+	nextIsMethod := false
+	for _, f := range args {
+		if nextIsMethod {
+			method = normalizeMethod(f)
+			nextIsMethod = false
+			continue
+		}
+		if strings.HasPrefix(f, "https://") || strings.HasPrefix(f, "http://") {
+			url = f
+		} else if f == "--request" || f == "-X" {
+			nextIsMethod = true
+		} else if m, ok := strings.CutPrefix(f, "--request="); ok {
+			method = normalizeMethod(m)
+		} else if strings.HasPrefix(f, "-X") && len(f) > 2 {
+			method = normalizeMethod(f[2:])
+		} else if f == "--upload-file" || strings.HasPrefix(f, "--upload-file=") || f == "-T" || strings.HasPrefix(f, "-T") {
+			presumedMethod = "PUT"
+		} else if slices.Contains(curlBodyBuildingFlags, f) ||
+			slices.ContainsFunc(curlBodyBuildingFlags, func(s string) bool {
+				return strings.HasPrefix(f, s)
+			}) {
+			presumedMethod = "POST"
 		}
 	}
+
+	if method == "" {
+		if presumedMethod != "" {
+			method = presumedMethod
+		} else {
+			method = "GET"
+		}
+	}
+
+	return url, method
+}
+
+func splitCurlArgs(args []string) (keyFlags, passthrough []string) {
+	keyFlags = make([]string, 0, 5)
+	passthrough = make([]string, 0, len(args))
+
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "-h" || arg == "--help" {
+			keyFlags = append(keyFlags, arg)
+			continue
+		}
+
+		if strings.HasPrefix(arg, "-") {
+			bareArg := strings.TrimPrefix(arg, "-")
+			bareArg = strings.TrimPrefix(bareArg, "-")
+			flagName, _, hasEq := strings.Cut(bareArg, "=")
+
+			var matched cli.Flag
+			for _, f := range defaultKeyFlags {
+				if slices.Contains(f.Names(), flagName) {
+					matched = f
+					break
+				}
+			}
+			if matched != nil {
+				keyFlags = append(keyFlags, arg)
+				_, isBool := matched.(*cli.BoolFlag)
+				if !isBool && !hasEq && i+1 < len(args) {
+					i++
+					keyFlags = append(keyFlags, args[i])
+				}
+				continue
+			}
+		}
+
+		passthrough = append(passthrough, arg)
+	}
+
+	return keyFlags, passthrough
+}
+
+func realCurl() error {
+	keyFlags, passthrough := splitCurlArgs(os.Args[2:])
+	curlFlags = make([]string, 2, len(passthrough)+2)
+	curlFlags = append(curlFlags, passthrough...)
 
 	// the root command's Before() doesn't run here, but bunker signers need the pool
 	if sys == nil {
