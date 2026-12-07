@@ -315,8 +315,7 @@ However, if the intent is to check if two existing Nostr pubkeys match a given c
 				for i, prefix := range []byte{0x02, 0x03} {
 					pubk, err := btcec.ParsePubKey(append([]byte{prefix}, pk32[:]...))
 					if err != nil {
-						log("error parsing key %s: %s", keyhex, err)
-						continue
+						return fmt.Errorf("error parsing key %s: %w", keyhex, err)
 					}
 					group[i] = pubk
 				}
