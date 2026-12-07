@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"unsafe"
 
 	"fiatjaf.com/nostr"
@@ -47,6 +48,9 @@ var blossomCmd = &cli.Command{
 					servers := c.StringSlice("server")
 					if len(servers) == 0 {
 						return fmt.Errorf("no server specified")
+					}
+					if err := validateBlossomServerURL(servers[0]); err != nil {
+						return err
 					}
 					client = blossom.NewClient(servers[0], keyer.NewReadOnlySigner(pk))
 				} else {
@@ -88,6 +92,11 @@ var blossomCmd = &cli.Command{
 				}
 
 				servers := c.StringSlice("server")
+				for _, s := range servers {
+					if err := validateBlossomServerURL(s); err != nil {
+						return err
+					}
+				}
 				if c.Bool("auto") {
 					pubkey, err := keyer.GetPublicKey(ctx)
 					if err != nil {
@@ -95,6 +104,9 @@ var blossomCmd = &cli.Command{
 					}
 					advertised := sys.FetchBlossomServerList(ctx, pubkey)
 					for _, server := range advertised.Items {
+						if validateBlossomServerURL(server.Value()) != nil {
+							continue
+						}
 						// skip servers already given with --server, compared the way the client normalizes them
 						if !slices.ContainsFunc(servers, func(s string) bool {
 							return nostr.NormalizeURL(s) == nostr.NormalizeURL(server.Value())
@@ -341,6 +353,14 @@ if any of the files are not found the command will fail, otherwise it will succe
 	},
 }
 
+func validateBlossomServerURL(raw string) error {
+	normalized := nostr.NormalizeURL(raw)
+	if !strings.HasPrefix(normalized, "ws://") && !strings.HasPrefix(normalized, "wss://") {
+		return fmt.Errorf("invalid blossom server URL %q", raw)
+	}
+	return nil
+}
+
 func getBlossomClient(ctx context.Context, c *cli.Command) (*blossom.Client, error) {
 	keyer, _, err := gatherKeyerFromArguments(ctx, c)
 	if err != nil {
@@ -349,6 +369,9 @@ func getBlossomClient(ctx context.Context, c *cli.Command) (*blossom.Client, err
 	servers := c.StringSlice("server")
 	if len(servers) == 0 {
 		return nil, fmt.Errorf("no server specified")
+	}
+	if err := validateBlossomServerURL(servers[0]); err != nil {
+		return nil, err
 	}
 	return blossom.NewClient(servers[0], keyer), nil
 }
