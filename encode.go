@@ -11,6 +11,7 @@ import (
 	"fiatjaf.com/nostr"
 	"fiatjaf.com/nostr/nip19"
 	"fiatjaf.com/nostr/schema"
+	"github.com/fatih/color"
 	"github.com/urfave/cli/v3"
 )
 
@@ -79,16 +80,46 @@ func getEncodeSubcommandInput(args cli.Args, allowBlank bool) iter.Seq[string] {
 	}
 
 	return func(yield func(string) bool) {
-		for jsonStr := range getJsonsOrBlank(false) {
-			if jsonStr == "{}" {
-				if allowBlank {
-					yield("")
+		var acc jsonLineAccumulator
+		accumulatingJSON := false
+		stopped := false
+		hasStdin := writeStdinLinesOrNothing(func(stdinLine string) bool {
+			if !accumulatingJSON {
+				if stdinLine == "" {
+					return true
 				}
-				return
+				if !strings.HasPrefix(stdinLine, "{") {
+					if !yield(stdinLine) {
+						stopped = true
+						return false
+					}
+					return true
+				}
+				accumulatingJSON = true
 			}
 
-			if !yield(jsonStr) {
-				return
+			if jsonStr, ok := acc.feed(stdinLine); ok {
+				accumulatingJSON = false
+				if !yield(jsonStr) {
+					stopped = true
+					return false
+				}
+			}
+			return true
+		})
+
+		if stopped {
+			return
+		}
+
+		if !hasStdin && allowBlank {
+			yield("")
+			return
+		}
+
+		if accumulatingJSON {
+			if err := acc.err(); err != nil {
+				log("%s", color.YellowString("stdin json parse error: %s", err))
 			}
 		}
 	}
