@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"fiatjaf.com/nostr"
+	"fiatjaf.com/nostr/keyer"
 	"fiatjaf.com/nostr/nip19"
 	"fiatjaf.com/nostr/nip42"
 	"fiatjaf.com/nostr/nip46"
@@ -38,6 +39,26 @@ type bunkerTerminal struct {
 	width      int
 	footer     string
 	footerRows int
+}
+
+func newBunkerAuthHandler(sec nostr.SecretKey, allowAuth bool, terminal *bunkerTerminal) func(context.Context, *nostr.Event) error {
+	bunkerKeyer := keyer.NewPlainKeySigner(sec)
+	return func(ctx context.Context, authEvent *nostr.Event) error {
+		cleanURL, _ := strings.CutPrefix(nip42.GetRelayURLFromAuthEvent(*authEvent), "wss://")
+		if !allowAuth {
+			err := fmt.Errorf("auth required, but --auth flag not given")
+			terminal.Log("%s auth failed: %s\n", colors.errorf("%s", cleanURL), err)
+			return err
+		}
+
+		pk, _ := bunkerKeyer.GetPublicKey(ctx)
+		terminal.Log("authenticating to %s as %s...\n", color.CyanString("%s", cleanURL), color.YellowString("%s…", pk.Hex()[0:16]))
+		if err := bunkerKeyer.SignEvent(ctx, authEvent); err != nil {
+			terminal.Log("%s auth failed: %s\n", colors.errorf("%s", cleanURL), err)
+			return err
+		}
+		return nil
+	}
 }
 
 func newBunkerTerminal(out io.Writer, log func(string, ...any), width int) *bunkerTerminal {
@@ -297,15 +318,7 @@ var bunker = &cli.Command{
 		sys.Pool.RelayOptions.NoticeHandler = func(relay *nostr.Relay, notice string) {
 			terminal.Log("NOTICE from %s: '%s'\n", relay.URL, notice)
 		}
-		sys.Pool.AuthRequiredHandler = func(ctx context.Context, authEvent *nostr.Event) error {
-			return authSigner(ctx, c, func(s string, args ...any) {
-				if strings.HasPrefix(s, "authenticating as") {
-					cleanURL, _ := strings.CutPrefix(nip42.GetRelayURLFromAuthEvent(*authEvent), "wss://")
-					s = "authenticating to " + color.CyanString(cleanURL) + " as" + s[len("authenticating as"):]
-				}
-				terminal.Log(s+"\n", args...)
-			}, authEvent)
-		}
+		sys.Pool.AuthRequiredHandler = newBunkerAuthHandler(sec, c.Bool("auth") || c.Bool("force-pre-auth"), terminal)
 
 		// try to connect to the relays here
 		qs := url.Values{}
