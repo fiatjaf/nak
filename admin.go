@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"fiatjaf.com/nostr"
 	"fiatjaf.com/nostr/nip86"
@@ -103,7 +104,11 @@ var admin = &cli.Command{
 					}
 
 					for _, relayUrl := range relayUrls {
-						httpUrl := "http" + nostr.NormalizeURL(relayUrl)[2:]
+						normalized := nostr.NormalizeURL(relayUrl)
+						if !strings.HasPrefix(normalized, "ws://") && !strings.HasPrefix(normalized, "wss://") {
+							return fmt.Errorf("invalid relay URL %q", relayUrl)
+						}
+						httpUrl := "http" + normalized[2:]
 						log("calling '%s' on %s... ", def.method, httpUrl)
 						body := bytes.NewBuffer(nil)
 						body.Write(reqj)
