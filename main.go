@@ -105,6 +105,7 @@ var app = &cli.Command{
 		profile,
 		validateCmd,
 		relaysCmd,
+		pakrrCmd,
 	},
 	Version: version,
 	Flags: combineFlags([][]cli.Flag{

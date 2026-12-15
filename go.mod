@@ -117,3 +117,5 @@ require (
 	golang.org/x/text v0.26.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+
+replace fiatjaf.com/nostr => ../nostrlib
