@@ -34,6 +34,11 @@ func defaultKey() nostr.SecretKey {
 }
 
 func gatherKeyerFromArguments(ctx context.Context, c *cli.Command) (nostr.Keyer, nostr.SecretKey, error) {
+	if c.Bool("nip07") {
+		bs, err := getBrowserSigner()
+		return bs, nostr.SecretKey{}, err
+	}
+
 	key, bunker, err := gatherSecretKeyOrBunkerFromArguments(ctx, c)
 	if err != nil {
 		return nil, nostr.SecretKey{}, err

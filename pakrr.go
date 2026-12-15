@@ -241,7 +241,7 @@ var pakrrCmd = &cli.Command{
 			ArgsUsage:                 "[relay-url...]",
 			DisableSliceFlagSeparator: true,
 			Action: func(ctx context.Context, c *cli.Command) error {
-				if !c.IsSet("sec") && !c.Bool("prompt-sec") {
+				if !c.IsSet("sec") && !c.Bool("prompt-sec") && !c.Bool("nip07") {
 					return fmt.Errorf("a signer is required to publish: pass --sec (or set NOSTR_SECRET_KEY)")
 				}
 

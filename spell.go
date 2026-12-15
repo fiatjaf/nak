@@ -259,7 +259,7 @@ func buildSpellReq(ctx context.Context, c *cli.Command, tags nostr.Tags) (nostr.
 	filter := nostr.Filter{}
 
 	getMe := func() (nostr.PubKey, error) {
-		if !c.IsSet("sec") && !c.IsSet("prompt-sec") && c.IsSet("pub") {
+		if !c.IsSet("sec") && !c.IsSet("prompt-sec") && !c.IsSet("nip07") && c.IsSet("pub") {
 			return parsePubKeyForCommand(ctx, c, c.String("pub"))
 		}
 

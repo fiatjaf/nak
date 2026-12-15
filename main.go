@@ -46,6 +46,12 @@ var defaultKeyFlags = []cli.Flag{
 		Category: CATEGORY_SIGNER,
 		Hidden:   true,
 	},
+	&cli.BoolFlag{
+		Name:     "nip07",
+		Aliases:  []string{"browser-extension"},
+		Usage:    "open a page in the browser and sign with the NIP-07 extension installed there",
+		Category: CATEGORY_SIGNER,
+	},
 	&SecretKeyFlag{
 		Name:        "connect-as",
 		Usage:       "private key to use when communicating with nip46 bunkers",

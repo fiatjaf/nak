@@ -48,7 +48,7 @@ var fsCmd = &cli.Command{
 
 		// --sec always has a default value, so only use the read-only --pubkey when no key was given explicitly
 		var kr nostr.User
-		if c.IsSet("pubkey") && !c.IsSet("sec") && !c.IsSet("prompt-sec") {
+		if c.IsSet("pubkey") && !c.IsSet("sec") && !c.IsSet("prompt-sec") && !c.IsSet("nip07") {
 			kr = keyer.NewReadOnlyUser(getPubKey(c, "pubkey"))
 		} else if signer, _, err := gatherKeyerFromArguments(ctx, c); err == nil {
 			kr = signer

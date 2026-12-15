@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"fiatjaf.com/nostr/nip04"
+	"fiatjaf.com/nostr"
 	"github.com/urfave/cli/v3"
 )
 
@@ -37,28 +37,16 @@ var encrypt = &cli.Command{
 		plaintext = strings.TrimSuffix(plaintext, "\n")
 
 		if c.Bool("nip04") {
-			sec, bunker, err := gatherSecretKeyOrBunkerFromArguments(ctx, c)
+			kr, err := gatherNip04KeyerFromArguments(ctx, c)
 			if err != nil {
 				return err
 			}
 
-			if bunker != nil {
-				ciphertext, err := bunker.NIP04Encrypt(ctx, target, plaintext)
-				if err != nil {
-					return err
-				}
-				stdout(ciphertext)
-			} else {
-				ss, err := nip04.ComputeSharedSecret(target, sec)
-				if err != nil {
-					return fmt.Errorf("failed to compute nip04 shared secret: %w", err)
-				}
-				ciphertext, err := nip04.Encrypt(plaintext, ss)
-				if err != nil {
-					return fmt.Errorf("failed to encrypt as nip04: %w", err)
-				}
-				stdout(ciphertext)
+			ciphertext, err := kr.Nip04Encrypt(ctx, plaintext, target)
+			if err != nil {
+				return fmt.Errorf("failed to encrypt as nip04: %w", err)
 			}
+			stdout(ciphertext)
 		} else {
 			kr, _, err := gatherKeyerFromArguments(ctx, c)
 			if err != nil {
@@ -102,28 +90,16 @@ var decrypt = &cli.Command{
 		ciphertext = strings.TrimSpace(ciphertext)
 
 		if c.Bool("nip04") {
-			sec, bunker, err := gatherSecretKeyOrBunkerFromArguments(ctx, c)
+			kr, err := gatherNip04KeyerFromArguments(ctx, c)
 			if err != nil {
 				return err
 			}
 
-			if bunker != nil {
-				plaintext, err := bunker.NIP04Decrypt(ctx, source, ciphertext)
-				if err != nil {
-					return err
-				}
-				stdout(plaintext)
-			} else {
-				ss, err := nip04.ComputeSharedSecret(source, sec)
-				if err != nil {
-					return fmt.Errorf("failed to compute nip04 shared secret: %w", err)
-				}
-				plaintext, err := nip04.Decrypt(ciphertext, ss)
-				if err != nil {
-					return fmt.Errorf("failed to decrypt as nip04: %w", err)
-				}
-				stdout(plaintext)
+			plaintext, err := kr.Nip04Decrypt(ctx, ciphertext, source)
+			if err != nil {
+				return fmt.Errorf("failed to decrypt as nip04: %w", err)
 			}
+			stdout(plaintext)
 		} else {
 			kr, _, err := gatherKeyerFromArguments(ctx, c)
 			if err != nil {
@@ -153,4 +129,21 @@ func getArgumentOrStdin(c *cli.Command) (string, error) {
 		return string(data), nil
 	}
 	return "", fmt.Errorf("no input given. pipe it or pass it as an argument.")
+}
+
+type nip04Keyer interface {
+	Nip04Encrypt(ctx context.Context, plaintext string, recipient nostr.PubKey) (string, error)
+	Nip04Decrypt(ctx context.Context, ciphertext string, sender nostr.PubKey) (string, error)
+}
+
+func gatherNip04KeyerFromArguments(ctx context.Context, c *cli.Command) (nip04Keyer, error) {
+	kr, _, err := gatherKeyerFromArguments(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	n04, ok := kr.(nip04Keyer)
+	if !ok {
+		return nil, fmt.Errorf("signer doesn't support nip04")
+	}
+	return n04, nil
 }

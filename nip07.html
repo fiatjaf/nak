@@ -1,0 +1,118 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>nak signer</title>
+    <style>
+      body {
+        font-family: monospace;
+        max-width: 800px;
+        margin: 2em auto;
+        padding: 0 1em;
+        background: #111;
+        color: #ddd;
+      }
+      #status {
+        font-weight: bold;
+      }
+      .ok {
+        color: #6c6;
+      }
+      .err {
+        color: #e66;
+      }
+      li {
+        margin: 0.4em 0;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>nak signer</h1>
+    <p id="status">waiting for a NIP-07 extension...</p>
+    <ul id="log"></ul>
+    <script>
+      const status = document.getElementById('status')
+      const logList = document.getElementById('log')
+
+      function log(text, cls) {
+        const li = document.createElement('li')
+        li.textContent = new Date().toLocaleTimeString() + ' ' + text
+        if (cls) li.className = cls
+        logList.prepend(li)
+      }
+
+      async function waitForExtension() {
+        for (let i = 0; i < 50; i++) {
+          if (window.nostr) return true
+          await new Promise(r => setTimeout(r, 100))
+        }
+        return !!window.nostr
+      }
+
+      async function handle(req) {
+        const [ns, fn] = req.method.includes('.') ? req.method.split('.') : [null, req.method]
+        const target = ns ? window.nostr[ns] : window.nostr
+        if (!target || typeof target[fn] !== 'function') {
+          throw new Error(`extension doesn't support ${req.method}`)
+        }
+        return await target[fn](...req.params)
+      }
+
+      function describe(req) {
+        if (req.method === 'signEvent') {
+          const evt = req.params[0]
+          return `signEvent kind ${evt.kind}: ${evt.content.slice(0, 80)}`
+        }
+        return req.method
+      }
+
+      async function loop() {
+        if (!(await waitForExtension())) {
+          status.textContent = 'no NIP-07 extension found (window.nostr is missing), install one and reload'
+          status.className = 'err'
+          return
+        }
+        status.textContent = 'connected, waiting for requests from nak'
+        status.className = 'ok'
+
+        while (true) {
+          let req
+          try {
+            const res = await fetch('next')
+            if (res.status === 204) continue
+            req = await res.json()
+          } catch (err) {
+            status.textContent = 'nak is gone, you can close this page'
+            status.className = 'err'
+            return
+          }
+
+          const resp = { id: req.id }
+          try {
+            resp.result = await handle(req)
+            log(describe(req), 'ok')
+          } catch (err) {
+            resp.error = String(err?.message || err)
+            log(`${describe(req)} failed: ${resp.error}`, 'err')
+          }
+
+          try {
+            await fetch('result', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(resp)
+            })
+          } catch (err) {
+            status.textContent = 'nak is gone, you can close this page'
+            status.className = 'err'
+            return
+          }
+        }
+      }
+
+      loop()
+    </script>
+  </body>
+</html>

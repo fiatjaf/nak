@@ -180,6 +180,9 @@ var bunker = &cli.Command{
 
 		var baseSecret plainOrEncryptedKey
 		{
+			if c.Bool("nip07") {
+				return fmt.Errorf("can't run a bunker with --nip07, it needs the actual secret key")
+			}
 			sec := c.String("sec")
 			if c.Bool("prompt-sec") {
 				var err error
